@@ -55,3 +55,7 @@ The design is approved. The analytical branch owns the next entry.
 
 **Limitations**
 - Features are Spotify model estimates; one source genre label per track; primary-artist disjointness does not exclude featured artists; Kaggle direct download needs credentials so the public mirror is the unauthenticated path (same file/owner, recorded in artifact); sample-based metrics are capped (800 silhouette / 1500 points) while chart/model details use full-test aggregates. No audio, lyrics, artwork or popularity used anywhere.
+
+## Service integration
+
+Verified 9f192fa with the FastAPI service on 27 December 2026. The 42 Python tests passed, including evidence checks against the installed engine. The service normalizes query inputs and tags each response with an identifier derived from the inputs and the result. CSV and PDF export routes share the same identifier. Run uv run --locked python -m pytest -q to verify the integration.
