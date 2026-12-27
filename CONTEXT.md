@@ -29,3 +29,29 @@ Append exact modules and schemas, data dates, refresh commands, actual metrics, 
 ## Module log
 
 The design is approved. The analytical branch owns the next entry.
+
+### Specialist handoff — 2026-12-27 (feat/analytics, Python backend)
+
+**Modules**
+- `engine/__init__.py` — exports `catalog()` and `analyze(params)` only. No `custom_routes`, no `service.py`, no web code.
+- `engine/ingest.py` — Kaggle ZIP download (optional `KAGGLE_USERNAME`/`KAGGLE_KEY` env auth) with httpx timeouts + 3 retries, fallback to the identical public Hugging Face mirror file (`maharshipandya/spotify-tracks-dataset/dataset.csv`), validate-before-replace cache in ignored `data/raw/`; CSV validation (required columns, track_id dedup, metadata/feature range checks with drop counts); deterministic artist-disjoint split `SHA256(primary artist) mod 100 < 20` (test).
+- `engine/train.py` — train-only `StandardScaler` + PCA(2) + KMeans for k=2..8 (seed 0 main, seed 42 for ARI stability, seed 123 random-label baseline); full-test genre profiles/means; EDA aggregates; deterministic held-out sample (≤48/genre, 5,255 tracks) with per-k assignments and PCA scores, written to committed `engine/artifact.json` (1.25 MB, aggregates + compact numeric sample only; raw CSV never committed).
+- `engine/core.py` — `catalog()` / `analyze()` over the artifact; no network or training per request; silhouette recomputed on ≤800 filtered sample tracks in scaled space.
+- `engine/build.py` — `python -m engine.build [--force-download]`: ingest → validate → split → fit → evaluate → artifact. Rebuild verified byte-identical (artifact SHA-256 `d64752eb…`).
+- `docs/methods.md` — exact math, URLs, licence, rebuild commands, limitations, measured table.
+- `pyproject.toml` + `uv.lock` — Python ≥3.11,<3.14; runtime fastapi/uvicorn/reportlab/httpx + numpy/pandas/scikit-learn; dev pytest/ruff.
+- `tests/` — 29 tests (catalog schema, analyze schema/determinism/controls/invalid params, artifact integrity incl. artist overlap 0 and cluster-size sums, synthetic-CSV ingest validation).
+
+**Schemas (verified by execution)**
+- `catalog()` → `{title, description, source, source_url, snapshot, methods[5], controls[4]}`; controls: `genre` select (default `all`, 114 options incl. all), `cluster_count` range 2–8 default 4, `x_feature` select default `danceability`, `y_feature` select default `energy` (9 feature options each). `ValueError` on unknown genre/feature, `x_feature == y_feature`, or non-integer/out-of-range k.
+- `analyze(params)` → `{metrics[4]{label,value,unit,detail}, chart{title,unit,a,b,points[30]{x,a,b}}, rows[cluster profiles], note, extra}`. `extra.points` = measured held-out points `[{x,y,group,label}]` capped 1500 (x/y are the selected features' raw values, group `C<n>` for chosen k, label `artists — track (genre)`); `extra.pca_points` same tracks in PCA space; `extra.centroids_pca`; `extra.model{k, features, pca_explained_variance_ratio, silhouette_test_full, silhouette_random_baseline_full, seed_stability_ari, cluster_sizes_test, inertia_train_mean}`; `extra.genre_filter/x_feature/y_feature/sample_tracks`. Chart = per-genre full-test mean of x_feature (a) vs overall test mean (b), 30 genres. All numbers finite; deterministic across calls.
+
+**Data & actual metrics**
+- Kaggle snapshot v1 published 2022-10-22; CSV 20,118,244 bytes, payload SHA-256 `b202fa49909b…` (Kaggle endpoint needs credentials, returned 404 unauthenticated, so the identical mirror file was fetched; `fetch_origin` in artifact records this). 114,000 raw rows → 24,259 duplicate track_ids dropped, 243 invalid dropped → 89,498 tracks, 113 genres. Train 72,370 tracks / 14,167 primary artists; artist-disjoint test 17,128 / 3,451 (overlap 0). PCA variance: PC1 0.324, PC2 0.158.
+- Held-out silhouette (full test subsample n=3,000) vs random baseline; seed ARI: k2 0.2444 vs 0.0007 (0.9982); k3 0.1597 vs -0.0105 (0.9904); k4 0.1648 vs -0.0128 (0.9907); k5 0.1580 vs -0.0283 (0.9959); k6 0.1789 vs -0.0138 (1.0000); k7 0.1899 vs -0.0392 (0.9997); k8 0.1698 vs -0.0247 (0.9794). Default analyze({}) sample silhouette 0.1649, largest cluster share 42.04%.
+
+**Commands & checks (all run)**
+- `uv sync --python 3.11`; `uv run --locked python -m engine.build`; `uv run --locked pytest -q` → 29 passed; `uv run --locked ruff check .` → clean; `uv run --locked ruff format --check .` → clean. Exact `catalog()`/`analyze({})` schema exercised interactively (1500 points, 30 chart points, finite, deterministic).
+
+**Limitations**
+- Features are Spotify model estimates; one source genre label per track; primary-artist disjointness does not exclude featured artists; Kaggle direct download needs credentials so the public mirror is the unauthenticated path (same file/owner, recorded in artifact); sample-based metrics are capped (800 silhouette / 1500 points) while chart/model details use full-test aggregates. No audio, lyrics, artwork or popularity used anywhere.
